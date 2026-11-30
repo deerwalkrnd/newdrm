@@ -27,7 +27,7 @@ class SubordinateLeaveRequestRequest extends FormRequest
         $today = date('Y-m-d');
 
         if(Route::current()->getActionName() == "App\Http\Controllers\LeaveRequestController@update")
-            $today = date("Y-m-d", strtotime('-1 month', strtotime($today)));
+            $today = date("Y-m-d", strtotime('-'.config('leave.edit_backdate_months').' months', strtotime($today)));
 
         $start_date    = Request::input('start_date');
         $end_date      = Request::input('end_date');
