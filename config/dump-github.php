@@ -7,9 +7,11 @@
 |
 | The app dumps its own database and uploads it through the GitHub API:
 | the dump file goes to that day's release, and only its .sha256 is
-| committed. Nothing runs on the server by itself: a signed request from a
-| GitHub Actions workflow, four times a day (or "Run now" on the Backups
-| page), starts each run. See scripts/backup/README.md.
+| committed. Each run is started by the Laravel scheduler (backup:run
+| --if-due every 30 minutes, see app/Console/Kernel.php), by a signed
+| request from a GitHub Actions workflow, or by "Run now" on the Backups
+| page. Whichever comes first does the slot; the rest are no-ops.
+| See scripts/backup/README.md.
 |
 */
 
@@ -68,7 +70,9 @@ return [
         'enabled' => (bool) env('DUMP_FILES_ENABLED', true),
         'weekday' => 7,
         'slot' => 6,
-        'root' => storage_path('app'),
+        // The uploads folder. Symlinks in it that point elsewhere (e.g.
+        // employees -> /data/NEWDRM/storage/app/employees) are followed.
+        'root' => env('DUMP_FILES_ROOT') ?: storage_path('app'),
         // Relative to root: the backup's own files.
         'exclude' => ['backup-tmp', 'backup.lock', 'backup-settings.json'],
     ],

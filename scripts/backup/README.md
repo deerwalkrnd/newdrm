@@ -2,9 +2,16 @@
 
 The app backs **itself** up. It dumps its own MySQL database and uploads the
 file to the private repo **`deerwalk-dumps/DMR-dumps`** through the
-GitHub API. Nothing runs on the server by itself: there is no cron job, no
-shell script, no git clone and no SSH key. Each run is started from outside:
+GitHub API. There is no shell script, no git clone and no SSH key. Each run
+is started in one of three ways, and whichever comes first does the slot:
 
+- **every 30 minutes (at :10 and :40) by the Laravel scheduler** on the
+  server (`backup:run --if-due` in `app/Console/Kernel.php`, through the
+  `* * * * * php artisan schedule:run` cron the app already needs). Once the
+  slot is in the dumps repo, these runs only read the repo tree and stop.
+  This is the main trigger: GitHub's scheduler dropped most of its runs in
+  the first week (only 11 of ~56 fired between 30 Nov and 6 Dec, and four
+  slots were never backed up). Output goes to `storage/logs/backup.log`.
 - **at 06:05 and 18:05 Nepal time**, by a GitHub Actions workflow in the
   dumps repo that sends a signed request to the app, plus a retry two hours
   later. The app ignores the request when the slot is already backed up, so
@@ -24,7 +31,7 @@ in `.env` (the only setting that needs `.env`).
 | | |
 |---|---|
 | Layout | the file `newdrm-HH0000.sql.gz` is attached to that day's **release** `backup-YYYY-MM-DD`; its `backups/MM-DD/newdrm-HH0000.sql.gz.sha256` is committed |
-| Uploads | `newdrm_files-HH0000.tar.gz` the same way (Sunday 06:00 slot) |
+| Uploads | `newdrm_files-HH0000.tar.gz` the same way (Sunday 06:00 slot), from `storage/app` (`DUMP_FILES_ROOT` to change it). Symlinks in it that point elsewhere, such as `employees -> /data/NEWDRM/storage/app/employees`, are followed. A run that finds no real file logs a warning and says so in the healthcheck body. |
 | Slots | 06:00 and 18:00 Asia/Kathmandu. A run belongs to the latest slot that has started (06:12 → `060000`, 02:00 → yesterday's `180000`). Re-running a slot replaces its file. |
 | Big files | a release file can be up to 2 GiB; anything bigger than 1 GiB is split into `.part000`, `.part001`, … The `.sha256` covers the whole joined file. (Committing the files themselves would hit the API's ~40 MiB limit.) |
 | Commits | `cronjob <cronjob@localhost>`, one per backup: `chore(db): backup MM-DD/<file>` (it commits the `.sha256`) |
@@ -211,7 +218,8 @@ gunzip -c ~/restore/newdrm-060000.sql.gz | mysql --default-character-set=utf8mb4
 ```
 
 Uploads: `restore.sh` the `_files-060000.tar.gz` the same way, then
-`tar -xzf … -C restored-files` and copy the contents into `storage/app/`.
+`tar -xzf … -C restored-files` and copy the contents into `storage/app/`
+(or, if `employees/` is a symlink on the server, into the folder it points to).
 
 To rebuild the whole app on a new server: deploy the code, restore `.env`
 from the password manager (same `APP_KEY`), load the database, unpack the
