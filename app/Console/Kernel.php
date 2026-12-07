@@ -28,6 +28,18 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        // Database backups. GitHub's scheduled workflow drops most of its runs,
+        // so the server checks every 30 minutes as well; --if-due makes this a
+        // no-op (a few GitHub API reads) once the current 06:00/18:00 slot is
+        // in the dumps repo. In the background so a dump never delays the
+        // punch-out jobs. Skipped while backups are switched off.
+        $schedule->command('backup:run --if-due')
+            ->cron('10,40 * * * *')
+            ->when(fn () => (bool) config('dump-github.enabled'))
+            ->withoutOverlapping(60)
+            ->runInBackground()
+            ->appendOutputTo(storage_path('logs/backup.log'));
+
         // Mail cron job set to check daily status of cron job and queue
         $schedule->command('send:mail')->dailyAt('16:00'); //dailyAt('16:00')
 
