@@ -12,9 +12,9 @@ is started in one of three ways, and whichever comes first does the slot:
   This is the main trigger: GitHub's scheduler dropped most of its runs in
   the first week (only 11 of ~56 fired between 30 Nov and 6 Dec, and four
   slots were never backed up). Output goes to `storage/logs/backup.log`.
-- **at 06:05 and 18:05 Nepal time**, by a GitHub Actions workflow in the
-  dumps repo that sends a signed request to the app, plus a retry two hours
-  later. The app ignores the request when the slot is already backed up, so
+- **every 30 minutes for six hours after 06:00 and 18:00 Nepal time**, by a
+  GitHub Actions workflow in the dumps repo that sends a signed request to
+  the app (the fallback, see 1.4). The app ignores the request when the slot is already backed up, so
   a late, skipped or repeated request is harmless.
 - by a **backup admin** (see below), with **Run now** on the *Database Backups* page.
 
@@ -164,10 +164,11 @@ workflow stopped, or PHP was killed mid-run.
    tab). Until then the workflow's job is skipped, so it doesn't fail on every run.
 4. Actions → *backup-trigger* → **Run workflow** once, and check that it is green.
 
-The workflow runs at 00:20, 02:20, 12:20 and 14:20 UTC (06:05 and 18:05
-Nepal time, each with a retry two hours later). GitHub's scheduler can run
-late or skip a run when it is busy; the retry catches up. That's about 120
-Actions minutes a month. The app answers `202` at
+The workflow runs at :20 and :50 from 00:20 to 05:50 and from 12:20 to
+17:50 UTC (06:05-11:35 and 18:05-23:35 Nepal time), 24 times a day. GitHub's
+scheduler runs late and skips many runs (about 1 in 5 fired in the first
+week), so the repeats are what get a slot done. At most ~720 Actions minutes
+a month if every run fired; in practice far fewer. The app answers `202` at
 once and does the work after the response, so the workflow never waits for
 the dump.
 
