@@ -95,6 +95,17 @@ class BackupService
                 $archiver = new FilesArchiver();
                 $archiver->archive($this->config['files']['root'], $this->config['files']['exclude'], $tar . '.gz');
                 $notes[] = "files archived: {$archiver->fileCount}";
+                foreach ($archiver->followedLinks as $link) {
+                    $notes[] = "followed link: $link";
+                }
+                if ($archiver->isEmpty()) {
+                    // Happened on the live server: storage/app held only .gitignore
+                    // files while the uploads lived elsewhere, and the "backup" was empty.
+                    $warning = "WARNING: no uploaded files found under {$this->config['files']['root']}; "
+                        . 'check DUMP_FILES_ROOT (dump-github.files.root)';
+                    $notes[] = $warning;
+                    Log::warning("backup: $warning");
+                }
                 $backups[] = $this->package($tar . '.gz', $this->paths->filesStem($slot), null, true);
             }
 

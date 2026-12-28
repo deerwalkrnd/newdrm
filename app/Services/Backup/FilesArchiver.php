@@ -6,11 +6,29 @@ namespace App\Services\Backup;
  * Writes a .tar.gz of the uploads folder in pure PHP (no tar binary),
  * streaming each file in 1 MiB chunks. ustar format; names that don't fit
  * ustar get a GNU long-name record, which GNU tar and bsdtar both read.
- * Symlinks are skipped.
+ *
+ * Symlinks that point outside the uploads folder are followed and archived
+ * under the link's own name, because servers often keep the uploads on
+ * another disk (e.g. storage/app/employees -> /data/.../employees) and a
+ * backup without them is no backup. Links back into the folder, to one of
+ * its parents or to a place already archived are skipped (no duplicates,
+ * no loops), and so are broken links.
  */
 class FilesArchiver
 {
     public int $fileCount = 0;
+
+    /** Files that only keep an empty folder in git (.gitignore, .gitkeep). */
+    public int $placeholderCount = 0;
+
+    /** @var string[] links that were followed, "rel -> target" */
+    public array $followedLinks = [];
+
+    /** True when the archive holds no real uploaded file. */
+    public function isEmpty(): bool
+    {
+        return $this->fileCount - $this->placeholderCount === 0;
+    }
 
     /**
      * @param  string[]  $exclude  paths relative to $root
@@ -26,19 +44,32 @@ class FilesArchiver
             throw new BackupException("cannot write $outFile");
         }
         $exclude = array_map(fn ($e) => trim(str_replace('\\', '/', $e), '/'), $exclude);
+        // Real paths already in the archive: the root, then each followed link.
+        $covered = [$root];
 
         $it = new \RecursiveIteratorIterator(
             new \RecursiveCallbackFilterIterator(
-                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
-                function (\SplFileInfo $f) use ($root, $exclude) {
-                    if ($f->isLink()) {
-                        return false;
-                    }
+                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS),
+                function (\SplFileInfo $f) use ($root, $exclude, &$covered) {
                     $rel = ltrim(substr(str_replace('\\', '/', $f->getPathname()), strlen($root)), '/');
                     foreach ($exclude as $e) {
                         if ($rel === $e || str_starts_with($rel, $e . '/')) {
                             return false;
                         }
+                    }
+                    if ($f->isLink()) {
+                        $target = realpath($f->getPathname());
+                        if ($target === false) {
+                            return false; // broken link
+                        }
+                        $target = rtrim(str_replace('\\', '/', $target), '/');
+                        foreach ($covered as $c) {
+                            if (self::within($target, $c) || self::within($c, $target)) {
+                                return false; // duplicate or loop
+                            }
+                        }
+                        $covered[] = $target;
+                        $this->followedLinks[] = "$rel -> $target";
                     }
 
                     return true;
@@ -88,12 +119,20 @@ class FilesArchiver
                     $this->write($gz, str_repeat("\0", $pad));
                 }
                 $this->fileCount++;
+                if (in_array(basename($rel), ['.gitignore', '.gitkeep'], true)) {
+                    $this->placeholderCount++;
+                }
             }
         }
         $this->write($gz, str_repeat("\0", 1024)); // end-of-archive
         if (! gzclose($gz)) {
             throw new BackupException("cannot finish $outFile");
         }
+    }
+
+    private static function within(string $path, string $dir): bool
+    {
+        return $path === $dir || str_starts_with($path, $dir . '/');
     }
 
     private function writeHeader($gz, string $name, int $size, string $type, int $mtime, int $mode): void
